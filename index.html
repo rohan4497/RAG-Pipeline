@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Basic RAG System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+            --border: #334155;
+            --radius: 12px;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1, h2, h3 {
+            font-weight: 600;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1200px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        input[type="text"], input[type="password"], input[type="file"] {
+            width: 100%;
+            padding: 10px;
+            margin-top: 8px;
+            margin-bottom: 16px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+            font-family: 'Inter', sans-serif;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .chunks-container {
+            max-height: 300px;
+            overflow-y: auto;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .chunk-item {
+            padding: 10px;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.9em;
+        }
+
+        .chunk-item:last-child {
+            border-bottom: none;
+        }
+        
+        .chunk-meta {
+            color: var(--primary);
+            font-size: 0.8em;
+            margin-bottom: 4px;
+        }
+
+        #answer-box {
+            background: var(--bg);
+            padding: 16px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            min-height: 100px;
+            margin-top: 10px;
+        }
+
+        #diagram-container {
+            background: var(--bg);
+            padding: 16px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            margin-top: 10px;
+            text-align: center;
+        }
+        
+        .loader {
+            border: 3px solid var(--border);
+            border-top: 3px solid var(--primary);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            vertical-align: middle;
+            margin-left: 10px;
+            display: none;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <h1 style="text-align: center; margin-bottom: 30px;">Local RAG System (ChromaDB + Nomic + Groq)</h1>
+
+    <div class="container">
+        
+        <!-- Upload Section -->
+        <div class="card">
+            <h2>1. Data Ingestion</h2>
+            <p style="color: var(--text-muted); font-size: 0.9em;">Upload the app.vwo.com product requirements PDF here. It will be chunked and stored in local ChromaDB using Nomic embeddings.</p>
+            <input type="file" id="pdfFile" accept="application/pdf">
+            <button onclick="uploadPdf()">Ingest PDF</button>
+            <div id="uploadLoader" class="loader"></div>
+            <p id="uploadStatus" style="font-size: 0.9em; margin-top: 10px; color: #10b981;"></p>
+        </div>
+
+        <!-- Database View Section -->
+        <div class="card">
+            <h2>2. ChromaDB State</h2>
+            <p style="color: var(--text-muted); font-size: 0.9em;">View the chunks stored in the local vector database.</p>
+            <button onclick="fetchDbState()">Refresh DB View</button>
+            <button onclick="clearDb()" style="background-color: #ef4444; margin-left: 10px;">Clear Database</button>
+            <p id="dbInfo" style="font-size: 0.9em; margin-top: 10px;"></p>
+            <div class="chunks-container" id="dbChunks">
+                <!-- Chunks will appear here -->
+                <p style="color: var(--text-muted); padding: 10px;">Database is empty or not loaded.</p>
+            </div>
+        </div>
+
+        <!-- Query Section -->
+        <div class="card full-width">
+            <h2>3. Ask a Question</h2>
+            
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px;">
+                <div>
+                    <label style="font-size: 0.9em;">Groq API Key</label>
+                    <input type="password" id="groqApiKey" placeholder="gsk_...">
+                </div>
+                <div>
+                    <label style="font-size: 0.9em;">Your Query</label>
+                    <input type="text" id="userQuery" placeholder="e.g. What are the product requirements?">
+                </div>
+            </div>
+            
+            <button onclick="askQuestion()">Generate Answer</button>
+            <div id="queryLoader" class="loader"></div>
+
+            <h3 style="margin-top: 20px;">AI Response</h3>
+            <div id="answer-box">
+                Answer will appear here...
+            </div>
+        </div>
+
+        <!-- RAG Visualization -->
+        <div class="card full-width">
+            <h2>4. RAG Retrieval Flow Diagram</h2>
+            <p style="color: var(--text-muted); font-size: 0.9em;">Visual representation of the chunks fetched for your query.</p>
+            <div id="diagram-container">
+                <div class="mermaid" id="ragMermaid">
+                    graph TD
+                    A[User Query] --> B[Generate Embedding]
+                    B --> C[(ChromaDB)]
+                    C -->|Retrieve Top K| D[Context Chunks]
+                    D --> E[Groq LLM]
+                    A --> E
+                    E --> F[Final Answer]
+                </div>
+            </div>
+            
+            <h3 style="margin-top: 20px;">Retrieved Context (Top K)</h3>
+            <div class="chunks-container" id="retrievedChunks">
+                <p style="color: var(--text-muted); padding: 10px;">No chunks retrieved yet.</p>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+
+        async function uploadPdf() {
+            const fileInput = document.getElementById('pdfFile');
+            if (fileInput.files.length === 0) {
+                alert("Please select a PDF file first.");
+                return;
+            }
+
+            const loader = document.getElementById('uploadLoader');
+            const status = document.getElementById('uploadStatus');
+            loader.style.display = 'inline-block';
+            status.textContent = "Uploading and generating embeddings (this may take a moment)...";
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    status.textContent = `Success! Generated ${result.num_chunks} chunks.`;
+                    fetchDbState(); // Auto refresh db state
+                } else {
+                    status.textContent = "Error: " + result.message;
+                    status.style.color = "#ef4444";
+                }
+            } catch (err) {
+                status.textContent = "Error connecting to server.";
+                status.style.color = "#ef4444";
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        async function fetchDbState() {
+            try {
+                const response = await fetch('/db_state');
+                const result = await response.json();
+                
+                document.getElementById('dbInfo').textContent = `Total Chunks in DB: ${result.total_chunks}`;
+                
+                const container = document.getElementById('dbChunks');
+                container.innerHTML = '';
+                
+                if (result.chunks.length === 0) {
+                    container.innerHTML = '<p style="color: var(--text-muted); padding: 10px;">Database is empty.</p>';
+                    return;
+                }
+                
+                result.chunks.forEach(c => {
+                    const div = document.createElement('div');
+                    div.className = 'chunk-item';
+                    div.innerHTML = `
+                        <div class="chunk-meta">ID: ${c.id.substring(0,8)}... | Source: ${c.metadata.source} [${c.metadata.chunk_index}]</div>
+                        <div>${c.content}</div>
+                    `;
+                    container.appendChild(div);
+                });
+            } catch (err) {
+                console.error("Failed to fetch DB state", err);
+            }
+        }
+
+        async function clearDb() {
+            if (!confirm("Are you sure you want to clear all chunks from the database?")) return;
+            try {
+                const response = await fetch('/clear_db', { method: 'POST' });
+                const result = await response.json();
+                if (response.ok) {
+                    alert("Database cleared successfully!");
+                    fetchDbState();
+                } else {
+                    alert("Error: " + result.message);
+                }
+            } catch (err) {
+                alert("Error connecting to server.");
+            }
+        }
+
+        async function askQuestion() {
+            const apiKey = document.getElementById('groqApiKey').value;
+            const query = document.getElementById('userQuery').value;
+            
+            if (!apiKey || !query) {
+                alert("Please enter both API key and query.");
+                return;
+            }
+
+            const loader = document.getElementById('queryLoader');
+            const answerBox = document.getElementById('answer-box');
+            const retrievedChunksBox = document.getElementById('retrievedChunks');
+            
+            loader.style.display = 'inline-block';
+            answerBox.innerHTML = 'Thinking...';
+            
+            try {
+                const response = await fetch('/query', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: query, groq_api_key: apiKey })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    answerBox.innerHTML = result.answer.replace(/\n/g, '<br>');
+                    
+                    // Update retrieved chunks
+                    retrievedChunksBox.innerHTML = '';
+                    result.retrieved_chunks.forEach((c, idx) => {
+                        const div = document.createElement('div');
+                        div.className = 'chunk-item';
+                        div.innerHTML = `
+                            <div class="chunk-meta">Chunk ${idx + 1} | Source: ${c.metadata.source} [${c.metadata.chunk_index}]</div>
+                            <div>${c.content}</div>
+                        `;
+                        retrievedChunksBox.appendChild(div);
+                    });
+
+                    // Update diagram
+                    updateDiagram(query, result.retrieved_chunks.length);
+
+                } else {
+                    answerBox.innerHTML = `<span style="color: #ef4444;">Error: ${result.error}</span>`;
+                }
+            } catch (err) {
+                answerBox.innerHTML = `<span style="color: #ef4444;">Error connecting to server.</span>`;
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        function updateDiagram(query, chunkCount) {
+            const container = document.getElementById('diagram-container');
+            
+            // Generate a unique ID to force mermaid to re-render
+            const id = 'mermaid-' + Date.now();
+            
+            const graphDef = `
+            graph TD
+                A["User Query: '${query.substring(0, 20)}...'"] --> B[Generate Embedding via Nomic]
+                B --> C[(Local ChromaDB)]
+                C -->|Retrieves Top ${chunkCount} Chunks| D["Retrieved Context"]
+                D --> E[Groq LLM (Llama-3.1-8B)]
+                A --> E
+                E --> F[Final Answer]
+                
+                style C fill:#3b82f6,stroke:#fff,stroke-width:2px
+                style E fill:#10b981,stroke:#fff,stroke-width:2px
+            `;
+            
+            container.innerHTML = `<div class="mermaid" id="${id}">${graphDef}</div>`;
+            mermaid.run({
+                nodes: [document.getElementById(id)]
+            });
+        }
+        
+        // Initial DB fetch
+        fetchDbState();
+    </script>
+</body>
+</html>

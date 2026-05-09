@@ -1,0 +1,22 @@
+# Environments
+venv/
+env/
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# ChromaDB Data
+chroma_db/
+.chroma/
+
+# Uploaded Data
+data/
+*.pdf
+
+# OS generated files
+.DS_Store
+Thumbs.db
